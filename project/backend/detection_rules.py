@@ -144,7 +144,6 @@ def detect_office_child_processes(analysis_evidence: dict) -> list[dict]:
 
             for child in children:
                 child_path = child.get("Path")
-
                 if not is_parent_child_pair(parent, child):
                     continue
 
@@ -213,7 +212,6 @@ def detect_encoded_powershell_commands(analysis_evidence: dict) -> list[dict]:
 
         process_name = normalized.get("process_name")
         command_line = normalized.get("command_line")
-
         if not isinstance(process_name, str) or not isinstance(command_line, str):
             continue
 
@@ -233,6 +231,59 @@ def detect_encoded_powershell_commands(analysis_evidence: dict) -> list[dict]:
             "process_name": process_name,
             "command_line": command_line,
             "matched_flag": matched_flag,
+        })
+
+    return findings
+
+
+# Rule 3: Vung nho rieng co quyen doc, ghi va thuc thi.
+def has_mz_prefix(hexdump: object) -> bool:
+    """Kiem tra hai byte dau vung nho co phai 4D 5A hay khong."""
+    if not isinstance(hexdump, str):
+        return False
+
+    try:
+        return bytes.fromhex(hexdump).startswith(b"MZ")
+    except ValueError:
+        return False
+
+
+def detect_suspicious_memory_regions(analysis_evidence: dict) -> list[dict]:
+    """Tim vung nho rieng co quyen PAGE_EXECUTE_READWRITE tu malfind."""
+    if analysis_evidence.get("plugin") != "windows.malfind":
+        raise ValueError("Rule 3 requires windows.malfind evidence")
+
+    run_id = analysis_evidence["run_id"]
+    findings = []
+
+    for record in analysis_evidence["evidence"]:
+        normalized = record.get("normalized")
+        if not isinstance(normalized, dict):
+            continue
+
+        private_memory = normalized.get("private_memory")
+        protection = normalized.get("protection")
+        if private_memory != 1 or protection != "PAGE_EXECUTE_READWRITE":
+            continue
+
+        mz_prefix_present = has_mz_prefix(normalized.get("hexdump"))
+        description = "Private memory region has read, write, and execute access."
+        if mz_prefix_present:
+            description += " The first two bytes are 4D 5A (MZ)."
+
+        findings.append({
+            "rule_name": "Suspicious Memory Region",
+            "severity": "high" if mz_prefix_present else "medium",
+            "description": description,
+            "run_id": run_id,
+            "record_index": record["record_index"],
+            "pid": normalized.get("pid"),
+            "process_name": normalized.get("process_name"),
+            "start_address": normalized.get("start_address"),
+            "end_address": normalized.get("end_address"),
+            "private_memory": private_memory,
+            "protection": protection,
+            "has_mz_prefix": mz_prefix_present,
         })
 
     return findings

@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field
 
 from database import DB_PATH, init_db
 from volatility_runner import run_volatility, ALLOWED_PLUGINS, VOL_PATH
-from evidence_storage import save_evidence
+from detection_rules import detect_suspicious_memory_regions
+from evidence_storage import save_evidence, save_findings
 from result_normalizer import (
     normalize_pslist_record,
     normalize_cmdline_record,
@@ -398,6 +399,9 @@ def analyze_image(
     # THUC THI VOLATILITY 3
     # ======================================
 
+    finding_count = None
+    failure_detail = "Volatility analysis or evidence storage failed"
+
     try:
         result = run_volatility(
             image_path,
@@ -409,6 +413,12 @@ def analyze_image(
             run_id,
             result
         )
+
+        if plugin == "windows.malfind":
+            failure_detail = "Rule 3 detection or finding storage failed"
+            analysis_evidence = get_analysis_evidence(run_id)
+            findings = detect_suspicious_memory_regions(analysis_evidence)
+            finding_count = save_findings(run_id, findings)
 
     except subprocess.TimeoutExpired:
 
@@ -425,7 +435,7 @@ def analyze_image(
 
     except Exception as exc:
 
-        # Ghi lai loi neu phan tich hoac luu du lieu that bai
+        # Ghi lai loi cua buoc dang thuc hien
         finish_analysis_run(
             run_id,
             "failed",
@@ -434,7 +444,7 @@ def analyze_image(
 
         raise HTTPException(
             status_code=500,
-            detail="Volatility analysis or evidence storage failed"
+            detail=failure_detail
         ) from exc
 
     # ======================================
@@ -450,7 +460,7 @@ def analyze_image(
     # TRA KET QUA CHO API
     # ======================================
 
-    return {
+    response = {
         "run_id": run_id,
         "image_id": image_id,
         "plugin": plugin,
@@ -460,6 +470,10 @@ def analyze_image(
         "evidence_count": evidence_count,
         "results": result
     }
+    if finding_count is not None:
+        response["finding_count"] = finding_count
+
+    return response
 
 
 # ==========================================
@@ -468,7 +482,6 @@ def analyze_image(
 
 @app.get("/analysis-runs/{run_id}/evidence")
 def get_analysis_evidence(run_id: int):
-
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
 
