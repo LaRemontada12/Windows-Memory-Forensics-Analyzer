@@ -11,7 +11,11 @@ from pydantic import BaseModel, Field
 
 from database import DB_PATH, init_db
 from volatility_runner import run_volatility, ALLOWED_PLUGINS, VOL_PATH
-from detection_rules import detect_suspicious_memory_regions
+from detection_rules import (
+    detect_encoded_powershell_commands,
+    detect_office_child_processes,
+    detect_suspicious_memory_regions,
+)
 from evidence_storage import save_evidence, save_findings
 from result_normalizer import (
     normalize_pslist_record,
@@ -414,7 +418,29 @@ def analyze_image(
             result
         )
 
-        if plugin == "windows.malfind":
+        if plugin == "windows.pstree":
+            failure_detail = "Rule 1 detection or finding storage failed"
+            analysis_evidence = get_analysis_evidence(run_id)
+            findings = detect_office_child_processes(analysis_evidence)
+
+            for finding in findings:
+                parent_pid = finding["parent_pid"]
+                child_pid = finding["child_pid"]
+                finding["match_key"] = f"{parent_pid}:{child_pid}"
+                finding["description"] += (
+                    f" Parent: {finding['parent_path']} (PID {parent_pid})."
+                    f" Child: {finding['child_path']} (PID {child_pid})."
+                )
+
+            finding_count = save_findings(run_id, findings)
+
+        elif plugin == "windows.cmdline":
+            failure_detail = "Rule 2 detection or finding storage failed"
+            analysis_evidence = get_analysis_evidence(run_id)
+            findings = detect_encoded_powershell_commands(analysis_evidence)
+            finding_count = save_findings(run_id, findings)
+
+        elif plugin == "windows.malfind":
             failure_detail = "Rule 3 detection or finding storage failed"
             analysis_evidence = get_analysis_evidence(run_id)
             findings = detect_suspicious_memory_regions(analysis_evidence)

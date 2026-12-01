@@ -7,7 +7,6 @@ from database import DB_PATH
 
 # Luu ket qua phan tich Volatility vao SQLite
 def save_evidence(run_id: int, results: list) -> int:
-
     if not isinstance(results, list):
         raise ValueError("Analysis results must be a list")
 
@@ -27,8 +26,7 @@ def save_evidence(run_id: int, results: list) -> int:
         ))
 
     # Luu du lieu vao bang evidence
-    with sqlite3.connect(DB_PATH) as conn:
-
+    with closing(sqlite3.connect(DB_PATH)) as conn, conn:
         conn.executemany(
             """
             INSERT INTO evidence
@@ -93,17 +91,20 @@ def save_findings(run_id: int, findings: list[dict]) -> int:
                 "severity": finding.get("severity"),
                 "description": finding["description"],
                 "evidence_id": evidence_id,
+                "match_key": finding.get("match_key", ""),
             })
 
         cursor = conn.executemany(
             """
             INSERT INTO findings
-            (case_id, rule_name, severity, description, evidence_id)
-            SELECT :case_id, :rule_name, :severity, :description, :evidence_id
+            (case_id, rule_name, severity, description, evidence_id, match_key)
+            SELECT :case_id, :rule_name, :severity, :description, :evidence_id, :match_key
             WHERE NOT EXISTS (
                 SELECT 1
                 FROM findings
-                WHERE rule_name = :rule_name AND evidence_id = :evidence_id
+                WHERE rule_name = :rule_name
+                  AND evidence_id = :evidence_id
+                  AND match_key = :match_key
             )
             """,
             records,

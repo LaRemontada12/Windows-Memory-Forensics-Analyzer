@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 # ==========================================
@@ -16,7 +17,7 @@ DB_PATH = BASE_DIR / "data" / "forensics.db"
 def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-    with sqlite3.connect(DB_PATH) as conn:
+    with closing(sqlite3.connect(DB_PATH)) as conn, conn:
         conn.executescript("""
             -- Investigation cases
             CREATE TABLE IF NOT EXISTS cases (
@@ -69,6 +70,7 @@ def init_db():
                 severity TEXT,
                 description TEXT,
                 evidence_id INTEGER,
+                match_key TEXT NOT NULL DEFAULT '',
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (case_id) REFERENCES cases(id),
                 FOREIGN KEY (evidence_id) REFERENCES evidence(id)
@@ -78,6 +80,8 @@ def init_db():
         # ==========================================
         # 3. DATABASE MIGRATION
         # ==========================================
+
+        conn.execute("BEGIN IMMEDIATE")
 
         # Lay danh sach cac cot cua bang analysis_runs
         columns = {
@@ -102,6 +106,19 @@ def init_db():
                 """
                 ALTER TABLE analysis_runs
                 ADD COLUMN plugin_params_json TEXT
+                """
+            )
+
+        # Bo sung khoa phan biet nhieu canh bao cung mot bang chung.
+        finding_columns = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(findings)")
+        }
+        if "match_key" not in finding_columns:
+            conn.execute(
+                """
+                ALTER TABLE findings
+                ADD COLUMN match_key TEXT NOT NULL DEFAULT ''
                 """
             )
 
